@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Robot Maintenance</title>
+    <style>
+        /* --- ЗАГАЛЬНИЙ СТИЛЬ --- */
+        body { font-family: sans-serif; background: #222; color: #eee; text-align: center; padding: 20px; margin: 0; }
+        h1 { color: #f39c12; margin-bottom: 20px; }
+        
+        /* --- ВІКНА (CARDS) --- */
+        .card { background: #333; border-radius: 10px; padding: 20px; margin: 20px auto; max-width: 500px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
+        
+        /* --- КНОПКИ ТА ІНПУТИ --- */
+        input[type=file] { margin-bottom: 10px; width: 100%; color: #ccc; }
+        button { background: #27ae60; color: white; border: none; padding: 10px 20px; border-radius: 5px; cursor: pointer; font-size: 16px; width: 100%; margin-top: 5px; transition: 0.3s; }
+        button:hover { background: #2ecc71; }
+        button:disabled { background: #555; cursor: not-allowed; }
+        
+        .btn-avr { background: #e74c3c; }
+        .btn-avr:hover { background: #c0392b; }
+        
+        .btn-del { background: #c0392b; width: auto; padding: 5px 10px; font-size: 12px; margin: 0;}
+
+        /* --- ВЛКАДКИ (TABS) --- */
+        .tab-container { max-width: 500px; margin: 0 auto; display: flex; border-bottom: 2px solid #444; }
+        .tab { flex: 1; padding: 15px; cursor: pointer; background: #2a2a2a; border-radius: 10px 10px 0 0; font-weight: bold; color: #888; transition: 0.3s; }
+        .tab:hover { background: #333; color: #ddd; }
+        .tab.active { background: #333; color: #f39c12; border-bottom: 2px solid #f39c12; }
+        
+        .tab-content { display: none; }
+        .tab-content.active { display: block; animation: fadeEffect 0.5s; }
+
+        @keyframes fadeEffect { from {opacity: 0;} to {opacity: 1;} }
+
+        /* --- ТАБЛИЦЯ ФАЙЛІВ --- */
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; text-align: left; }
+        th, td { padding: 10px; border-bottom: 1px solid #444; }
+        th { color: #f39c12; }
+        td a { color: #3498db; text-decoration: none; font-weight: bold; }
+        td a:hover { text-decoration: underline; }
+        .size-col { text-align: right; color: #aaa; font-size: 0.9em; }
+        .action-col { text-align: right; }
+
+        /* --- ПРОГРЕС-БАР --- */
+        .progress-container { width: 100%; background-color: #444; border-radius: 5px; margin-top: 15px; overflow: hidden; display: none; }
+        .progress-bar { height: 20px; background-color: #3498db; width: 0%; text-align: center; line-height: 20px; color: white; font-size: 12px; transition: width 0.2s; }
+        .status-text { margin-top: 10px; font-size: 14px; color: #aaa; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <h1>🛠 Robot Maintenance</h1>
+
+    <div class="tab-container">
+        <div class="tab active" onclick="openTab('tabFirmware', this)">Firmware</div>
+        <div class="tab" onclick="openTab('tabFiles', this)">File System</div>
+    </div>
+
+    <div id="tabFirmware" class="tab-content active">
+        
+        <div class="card">
+            <h2>ESP32 Firmware</h2>
+            <form onsubmit="uploadWithProgress(event, '/update_esp', 'update')">
+                <input type="file" accept=".bin">
+                <button type="submit">Update ESP32</button>
+                <div class="progress-container"><div class="progress-bar">0%</div></div>
+                <div class="status-text"></div>
+            </form>
+        </div>
+
+        <div class="card">
+            <h2>ATmega328P Firmware</h2>
+            <p style="color: #aaa; font-size: 0.9em;">Upload <b>slave.bin</b> or <b>.hex</b></p>
+            <form onsubmit="uploadWithProgress(event, '/upload_avr', 'avr_file')">
+                <input type="file" accept=".bin,.hex">
+                <button type="submit" class="btn-avr">Upload & Flash AVR</button>
+                <div class="progress-container"><div class="progress-bar">0%</div></div>
+                <div class="status-text"></div>
+            </form>
+            <br>
+            <div style="border-top: 1px solid #444; padding-top: 15px;">
+                <p style="margin:0 0 10px 0; color:#888;">Already uploaded?</p>
+                <a href="/flash_avr"><button class="btn-avr">Re-Flash Last File</button></a>
+            </div>
+        </div>
+    </div>
+
+    <div id="tabFiles" class="tab-content">
+        <div class="card">
+            <h2>📂 File Manager</h2>
+            
+            <div style="background: #2a2a2a; padding: 15px; border-radius: 5px; margin-bottom: 15px;">
+                <form onsubmit="uploadWithProgress(event, '/upload', 'file', true)">
+                    <input type="file" id="generalUpload">
+                    <button type="submit">Upload File</button>
+                    <div class="progress-container"><div class="progress-bar">0%</div></div>
+                    <div class="status-text"></div>
+                </form>
+            </div>
+
+            <button onclick="loadFiles()" style="background: #444; font-size: 12px; padding: 5px;">↻ Refresh List</button>
+            
+            <table id="fileTable">
+                <thead>
+                    <tr>
+                        <th>Name</th>
+                        <th class="size-col">Size</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody id="fileListBody">
+                    </tbody>
+            </table>
+        </div>
+    </div>
+
+    <br>
+    <p><a href="/exit" style="color:#888; text-decoration: none; border: 1px solid #444; padding: 5px 10px; border-radius: 5px;">Exit Maintenance Mode</a></p>
+
+    <script>
+        // --- ЛОГІКА ВКЛАДОК ---
+        function openTab(tabId, element) {
+            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+            document.querySelectorAll('.tab').forEach(el => el.classList.remove('active'));
+            
+            document.getElementById(tabId).classList.add('active');
+            if(element) element.classList.add('active');
+            
+            if(tabId === 'tabFiles') loadFiles();
+        }
+
+        // --- УНІВЕРСАЛЬНА ФУНКЦІЯ ЗАВАНТАЖЕННЯ З ПРОГРЕСОМ ---
+        function uploadWithProgress(event, url, inputName, isFileManager = false) {
+            event.preventDefault(); // Зупиняємо стандартну відправку форми (перезавантаження сторінки)
+
+            const form = event.target;
+            const fileInput = form.querySelector('input[type="file"]');
+            const submitBtn = form.querySelector('button[type="submit"]');
+            const progressContainer = form.querySelector('.progress-container');
+            const progressBar = form.querySelector('.progress-bar');
+            const statusText = form.querySelector('.status-text');
+
+            const file = fileInput.files[0];
+            if (!file) {
+                alert("Please select a file first!");
+                return;
+            }
+
+            // Готуємо дані
+            const formData = new FormData();
+            formData.append(inputName, file);
+
+            // Налаштовуємо UI
+            progressContainer.style.display = 'block';
+            progressBar.style.width = '0%';
+            progressBar.innerText = '0%';
+            progressBar.style.backgroundColor = '#3498db'; // Синій колір під час завантаження
+            statusText.innerText = 'Uploading... Please wait.';
+            statusText.style.color = '#aaa';
+            submitBtn.disabled = true;
+
+            // Створюємо AJAX запит
+            const xhr = new XMLHttpRequest();
+            xhr.open("POST", url, true);
+
+			xhr.timeout = 0;
+            
+            xhr.ontimeout = function () {
+                submitBtn.disabled = false;
+                progressBar.style.backgroundColor = '#e74c3c';
+                statusText.innerText = "Error: Timeout. ESP32 took too long to respond.";
+                statusText.style.color = '#e74c3c';
+            };
+            // Відстеження прогресу (Спрацьовує багато разів під час відправки)
+            xhr.upload.onprogress = function(e) {
+                if (e.lengthComputable) {
+                    const percentComplete = Math.round((e.loaded / e.total) * 100);
+                    progressBar.style.width = percentComplete + '%';
+                    progressBar.innerText = percentComplete + '%';
+                }
+            };
+
+            // Коли завантаження завершилося (успішно чи з помилкою)
+            xhr.onload = function() {
+                submitBtn.disabled = false;
+                
+                if (xhr.status == 200) {
+                    progressBar.style.backgroundColor = '#27ae60'; // Зелений (Успіх)
+                    
+                    // Якщо сервер повернув текст, покажемо його, якщо ні - стандартне
+                    let responseMsg = xhr.responseText || "Upload Successful!";
+                    statusText.innerText = responseMsg;
+                    statusText.style.color = '#2ecc71';
+
+                    if (isFileManager) {
+                        fileInput.value = ''; // Очищаємо поле
+                        loadFiles(); // Оновлюємо таблицю файлів
+                        setTimeout(() => { progressContainer.style.display = 'none'; statusText.innerText=''; }, 3000);
+                    } else if (url === '/update_esp') {
+                        statusText.innerText = "OK! ESP32 is Rebooting... Please reconnect.";
+                    } else if (url === '/upload_avr') {
+                        statusText.innerText = "File uploaded! AVR Flashing started...";
+                    }
+                } else {
+                    // Помилка сервера (наприклад 500)
+                    progressBar.style.backgroundColor = '#e74c3c'; // Червоний (Помилка)
+                    statusText.innerText = "Error: " + xhr.status + " " + xhr.responseText;
+                    statusText.style.color = '#e74c3c';
+                }
+            };
+
+            // Якщо відвалився Wi-Fi
+            xhr.onerror = function() {
+                submitBtn.disabled = false;
+                progressBar.style.backgroundColor = '#e74c3c';
+                statusText.innerText = "Connection lost! Check Wi-Fi.";
+                statusText.style.color = '#e74c3c';
+            };
+
+            // Відправляємо файл
+            xhr.send(formData);
+        }
+
+        // --- ФАЙЛОВИЙ МЕНЕДЖЕР (Допоміжні функції) ---
+        function formatBytes(bytes, decimals = 2) {
+            if (bytes === 0) return '0 Bytes';
+            const k = 1024;
+            const dm = decimals < 0 ? 0 : decimals;
+            const sizes = ['Bytes', 'KB', 'MB'];
+            const i = Math.floor(Math.log(bytes) / Math.log(k));
+            return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
+        }
+
+        function loadFiles() {
+            const tbody = document.getElementById('fileListBody');
+            tbody.innerHTML = '<tr><td colspan="3" style="text-align:center;">Loading...</td></tr>';
+
+            fetch('/list')
+                .then(response => response.json())
+                .then(files => {
+                    tbody.innerHTML = '';
+                    if(files.length === 0) {
+                        tbody.innerHTML = '<tr><td colspan="3" style="text-align:center; color:#666;">Empty</td></tr>';
+                        return;
+                    }
+                    
+                    files.sort((a, b) => {
+                        if(a.name === 'index.html') return -1;
+                        if(b.name === 'index.html') return 1;
+                        return a.name.localeCompare(b.name);
+                    });
+
+                    files.forEach(file => {
+                        const tr = document.createElement('tr');
+                        const downloadLink = `<a href="${file.name}" download>${file.name}</a>`;
+                        const size = formatBytes(file.size);
+                        const delBtn = (file.name === 'index.html') 
+                            ? `<span style="color:#555; font-size:12px;">Sys</span>`
+                            : `<button class="btn-del" onclick="deleteFile('${file.name}')">Del</button>`;
+
+                        tr.innerHTML = `
+                            <td>${downloadLink}</td>
+                            <td class="size-col">${size}</td>
+                            <td class="action-col">${delBtn}</td>
+                        `;
+                        tbody.appendChild(tr);
+                    });
+                })
+                .catch(err => {
+                    tbody.innerHTML = '<tr><td colspan="3" style="color:red; text-align:center;">Error loading list</td></tr>';
+                });
+        }
+
+        function deleteFile(path) {
+            if(!confirm(`Are you sure you want to delete '${path}'?`)) return;
+            fetch('/delete?path=' + path, { method: 'DELETE' })
+                .then(response => {
+                    if(response.ok) loadFiles();
+                    else alert("Delete failed");
+                })
+                .catch(err => alert("Connection error"));
+        }
+    </script>
+</body>
+</html>
